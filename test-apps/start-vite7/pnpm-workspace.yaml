@@ -1,0 +1,3 @@
+# Its own workspace, so installing here doesn't touch the SDK's.
+allowBuilds:
+  esbuild: true

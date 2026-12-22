@@ -181,17 +181,17 @@ export const Route = createFileRoute('/_auth')({
 Step-up asks a user who is already signed in for a stronger or more recent sign-in before a sensitive action, without signing them out ([RFC 9470](https://www.rfc-editor.org/rfc/rfc9470)). Their session is kept whether or not the step-up succeeds.
 
 - `acr: 'mfa'` asks for multi-factor authentication. `acr: 'phr'` asks for a passkey (phishing-resistant), which also satisfies `mfa`.
-- `maxAge` is the most seconds allowed since the user last authenticated. `0` asks them to sign in again.
-- `acr` must be lower-case: `MFA` is rejected, although Kinde itself accepts any case.
+- `maxAge` is the most seconds allowed since the user last authenticated. `0` asks them to authenticate again: a full sign-in on its own, or only the requested factor when combined with `acr`.
+- `acr` must be lower-case in `protect()`, `stepUp()`, `hasAuthenticationContext()` from `@kinde/tsr/server` and the step-up route, although Kinde itself accepts any case. `MFA` throws, or returns `400` from the route, so a `StepUpLink` with `acr="MFA"` leads to a `400`. `handleStepUpChallenge()` and `buildStepUpChallenge()` accept any case.
 
-The SDK allows 30 seconds of clock difference with Kinde, so `maxAge: 300` accepts a sign-in up to 330 seconds old.
+`protect()`, the step-up callback and `hasAuthenticationContext()` from `@kinde/tsr/server` allow 30 seconds of clock difference with Kinde, so `maxAge: 300` accepts a sign-in up to 330 seconds old in all three.
 
 The SDK decides whether your Kinde environment supports step-up from its discovery document (`acr_values_supported`), as `@kinde/js-utils` does. Without it, an `acr` request comes back with `step_up_error=not_supported`. A `maxAge`-only request makes the user sign in again, but `auth_time` can't be trusted there, so it comes back with `step_up_error=unmet`.
 
 Two known differences from Kinde's documentation, both from `@kinde/js-utils` 0.33.0:
 
 - Kinde documents `max_age` as available on every plan. If your environment's discovery document doesn't list `acr_values_supported`, `protect({ maxAge })` always ends with `step_up_error=unmet`.
-- After a plan upgrade, step-ups can keep reporting `not_supported`, without reaching Kinde, until the cached discovery document expires: `@kinde/js-utils` keeps it for an hour in each server process, and Kinde may cache it too. Restarting the server clears the SDK's copy.
+- After a plan upgrade, `acr` step-ups can keep reporting `not_supported`, without reaching Kinde, for up to about two hours: Kinde's discovery document can be up to an hour old, and `@kinde/js-utils` caches it for up to another hour in each server process.
 
 #### Require it for a route
 
@@ -248,7 +248,7 @@ export const createPayout = createServerFn({ method: 'POST' }).handler(async () 
 })
 ```
 
-`hasAuthenticationContext(requirement, issuerUrl)` reads the session's verified tokens, so a forged or expired token fails the check. It does not refresh tokens and allows no clock skew. It reads `acr` and `auth_time` from the ID token, so for stricter checks also confirm that the ID and access tokens have the same `sub`.
+`hasAuthenticationContext(requirement, issuerUrl)` from `@kinde/tsr/server` checks the session the same way `protect()` does: it reads only tokens that are verified now, so a forged or expired token fails, it requires the ID and access tokens to belong to the same user, and it allows the same 30 seconds of clock difference. It does not refresh tokens. `issuerUrl` is optional and defaults to `VITE_KINDE_ISSUER_URL`. This form runs only on the server; the `hasAuthenticationContext(context, requirement)` form is the plain js-utils comparison and runs anywhere.
 
 An API route can answer with the standard step-up challenge, which `handleStepUpChallenge` understands:
 
@@ -293,7 +293,7 @@ When a step-up doesn't succeed, the user goes back to `return_to` (or to `fallba
 | `unmet` | The new sign-in didn't meet the requirement, or the step-up couldn't be completed. The previous session is kept. |
 | `not_supported` | Your Kinde environment doesn't support step-up. |
 | `unmet_authentication_requirements` | Kinde can't meet the requirement, for example because the user has no factor enrolled or your plan doesn't include it. Asking again gives the same error, so don't retry automatically: tell the user what's needed. |
-| `login_required` | Not expected: the SDK never asks Kinde to skip its sign-in screen. Handled in case Kinde returns it. |
+| `login_required` | Not expected: step-ups never send `prompt=none`. Handled in case Kinde returns it. |
 
 ## Environment reference
 
@@ -340,6 +340,7 @@ The SDK reads required client-facing values from `VITE_*` variables and reads se
 | --- | --- |
 | `kindeAuthHandler(request)` | Dispatches the catch-all auth request to the correct Kinde route handler. |
 | `protect(options?)` | Guards TanStack routes from `beforeLoad`. Options: `has`, `redirectTo`, `acr`, `maxAge`, `returnTo`, `stepUpFallback`. |
+| `hasAuthenticationContext(requirement, issuerUrl?)` | Server only. Whether the session meets a step-up requirement, checked like `protect()`. Replaces the `@kinde/js-utils` export of the same name. |
 | `@kinde/js-utils` re-exports | Token, user, org, permission, entitlement, and helper utilities from the core Kinde JS utilities package. |
 
 Server helpers such as `getUserProfile()` and `getRoles()` only see access and ID tokens that are signed by your Kinde issuer, issued for this app and not expired. Any other token reads as signed out, including one that can't be checked because Kinde's keys are unreachable. Expired tokens are refreshed by `protect()` and by `KindeTanstackProvider`, so call `protect()` in `beforeLoad` before relying on these helpers in a route.

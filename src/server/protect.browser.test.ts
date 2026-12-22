@@ -9,7 +9,8 @@ vi.hoisted(() => {
   Object.assign(process.env, {
     KINDE_CLIENT_ID: 'test_client_id',
     KINDE_ISSUER_URL: 'https://browser.kinde.com',
-    KINDE_SITE_URL: 'https://myapp.com',
+    // jsdom's own origin, so the router can't decide on a page load by itself for another origin.
+    KINDE_SITE_URL: 'http://localhost:3000',
   });
 });
 
@@ -49,8 +50,8 @@ const setUpRouter = () => {
   return router;
 };
 
-it('runs in the browser', () => {
-  expect(typeof window).toBe('object');
+it('runs in the browser, on the site origin', () => {
+  expect(window.location.origin).toBe('http://localhost:3000');
 });
 
 it('leaves a client-side navigation with a full page load to the step-up route', async () => {
@@ -73,8 +74,9 @@ it('leaves a client-side navigation with a full page load to the step-up route',
 
   const redirect = documentNavigation();
   expect(redirect).toMatchObject({ reloadDocument: true, replace: true });
-  const url = new URL(String(redirect?.href));
-  expect(url.origin + url.pathname).toBe('https://myapp.com/api/auth/step-up');
+  // On the same origin the router turns the href into a path.
+  const url = new URL(String(redirect?.href), window.location.origin);
+  expect(url.origin + url.pathname).toBe('http://localhost:3000/api/auth/step-up');
   // The page being loaded, not the page the user came from.
   expect(Object.fromEntries(url.searchParams)).toEqual({
     acr: 'mfa',

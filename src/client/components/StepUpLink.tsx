@@ -8,7 +8,10 @@ export type StepUpLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'hre
   children: ReactNode;
   /** Authentication context to require: `mfa`, or `phr` (a passkey). */
   acr?: AcrValue;
-  /** Maximum age, in seconds, of the user's last authentication. `0` asks the user to sign in again. */
+  /**
+   * Maximum age, in seconds, of the user's last authentication. `0` asks the user to authenticate
+   * again: a full sign-in on its own, or only the `acr` factor when combined with `acr`.
+   */
   maxAge?: number;
   /** Same-origin path to return to after the step-up. Defaults to the current page, without its hash. */
   returnTo?: string;

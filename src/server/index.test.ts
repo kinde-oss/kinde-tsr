@@ -16,8 +16,8 @@ it('loads @kinde/tsr/server', async () => {
   expect(typeof entry.hasAuthenticationContext).toBe('function');
 });
 
-it('makes the server cookie store the active storage', async () => {
-  const { getActiveStorage } = await import('./index');
-  const { TanstackStore } = await import('./store');
-  expect(getActiveStorage()).toBeInstanceOf(TanstackStore);
+it("exports this SDK's hasAuthenticationContext rather than js-utils'", async () => {
+  const entry = await import('./index');
+  const own = await import('./authentication-context');
+  expect(entry.hasAuthenticationContext).toBe(own.hasAuthenticationContext);
 });

@@ -5,3 +5,7 @@ coverage
 .npmrc
 playground
 .env
+test-apps/*/kinde-tsr.tgz
+test-apps/*/src/routeTree.gen.ts
+test-apps/*/pnpm-lock.yaml
+test-apps/*/.tanstack

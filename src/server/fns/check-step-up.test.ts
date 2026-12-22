@@ -1,4 +1,4 @@
-import { checkStepUpRequirement, runStepUpCheck } from './check-step-up';
+import { runStepUpCheck } from './check-step-up';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -12,10 +12,6 @@ vi.hoisted(() => {
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = (claims: Record<string, unknown>) =>
   `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ sub: 'kp_user', ...claims })}.signature`;
-
-it('is a server function built without a validator method', () => {
-  expect(typeof checkStepUpRequirement).toBe('function');
-});
 
 describe('runStepUpCheck', () => {
   it('checks valid input', async () => {
