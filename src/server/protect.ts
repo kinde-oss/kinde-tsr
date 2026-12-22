@@ -79,11 +79,9 @@ export const protect = async (params?: ProtectParams) => {
     // check runs on the server so the browser's clock and network can't make it disagree with the
     // callback and send the user round again.
     const met = await checkStepUpRequirement({
-      data: {
-        idToken: sessionResult.items.idToken,
-        accessToken: sessionResult.items.accessToken,
-        requirement: stepUpRequirement,
-      },
+      idToken: sessionResult.items.idToken,
+      accessToken: sessionResult.items.accessToken,
+      requirement: stepUpRequirement,
     });
 
     if (!met) {

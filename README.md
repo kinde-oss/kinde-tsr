@@ -182,8 +182,16 @@ Step-up asks a user who is already signed in for a stronger or more recent sign-
 
 - `acr: 'mfa'` asks for multi-factor authentication. `acr: 'phr'` asks for a passkey (phishing-resistant), which also satisfies `mfa`.
 - `maxAge` is the most seconds allowed since the user last authenticated. `0` asks them to sign in again.
+- `acr` must be lower-case: `MFA` is rejected, although Kinde itself accepts any case.
 
-Step-up needs support on your Kinde environment. Without it, an `acr` request comes back with `step_up_error=not_supported`, and a `maxAge`-only request makes the user sign in again but can't be verified, so it comes back with `step_up_error=unmet`.
+The SDK allows 30 seconds of clock difference with Kinde, so `maxAge: 300` accepts a sign-in up to 330 seconds old.
+
+The SDK decides whether your Kinde environment supports step-up from its discovery document (`acr_values_supported`), as `@kinde/js-utils` does. Without it, an `acr` request comes back with `step_up_error=not_supported`. A `maxAge`-only request makes the user sign in again, but `auth_time` can't be trusted there, so it comes back with `step_up_error=unmet`.
+
+Two known differences from Kinde's documentation, both from `@kinde/js-utils` 0.33.0:
+
+- Kinde documents `max_age` as available on every plan. If your environment's discovery document doesn't list `acr_values_supported`, `protect({ maxAge })` always ends with `step_up_error=unmet`.
+- After a plan upgrade, step-ups can keep reporting `not_supported`, without reaching Kinde, until the cached discovery document expires: `@kinde/js-utils` keeps it for an hour in each server process, and Kinde may cache it too. Restarting the server clears the SDK's copy.
 
 #### Require it for a route
 
@@ -202,7 +210,7 @@ export const Route = createFileRoute('/settings/payouts')({
 
 If a step-up for the same page and requirement started in the past 10 minutes and didn't succeed, `protect()` doesn't ask again. This includes one started with `StepUpLink` and one the user abandoned at Kinde. It sends the user to `stepUpFallback` (default `/`) with `step_up_error=unmet`. If `stepUpFallback` is the same page, the step-up route answers `403` instead, so make the fallback a page that doesn't need the same step-up.
 
-`protect({ maxAge: 0 })` asks again on every visit, unless the user signed in within the last 30 seconds.
+`protect({ maxAge: 0 })` asks again on every visit, unless the user signed in within the last 30 seconds (the clock allowance).
 
 #### Let the user start it
 
@@ -270,7 +278,7 @@ if (await handleStepUpChallenge(response)) return // the browser is going to the
 
 | Query parameter | Description |
 | --- | --- |
-| `acr` | `mfa` or `phr`. |
+| `acr` | `mfa` or `phr`, lower-case. |
 | `max_age` | Non-negative whole number of seconds. |
 | `return_to` | Path to return to. Anything not on `VITE_KINDE_SITE_URL`'s origin becomes `/`. |
 | `org_code` | Organization to step up in. Defaults to the organization in the current access token. |
@@ -284,8 +292,8 @@ When a step-up doesn't succeed, the user goes back to `return_to` (or to `fallba
 | --- | --- |
 | `unmet` | The new sign-in didn't meet the requirement, or the step-up couldn't be completed. The previous session is kept. |
 | `not_supported` | Your Kinde environment doesn't support step-up. |
-| `unmet_authentication_requirements` | Kinde couldn't collect the requested factor, for example because the user has none enrolled. Don't retry straight away. |
-| `login_required` | Kinde needs the user to sign in again. |
+| `unmet_authentication_requirements` | Kinde can't meet the requirement, for example because the user has no factor enrolled or your plan doesn't include it. Asking again gives the same error, so don't retry automatically: tell the user what's needed. |
+| `login_required` | Not expected: the SDK never asks Kinde to skip its sign-in screen. Handled in case Kinde returns it. |
 
 ## Environment reference
 

@@ -28,3 +28,24 @@ jobs:
       - run: pnpm exec tsc --noEmit
       - run: pnpm build
       - run: pnpm test
+
+  # The lockfile pins the oldest TanStack the peer range allows. Also check the newest, so an API
+  # that TanStack removes within the range fails here rather than in apps.
+  latest-tanstack:
+    name: Newest TanStack in the peer range
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - name: Setting up Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Update TanStack to the newest versions the ranges in package.json allow
+        run: pnpm update @tanstack/react-start @tanstack/react-router
+      - run: pnpm ls @tanstack/react-start @tanstack/react-router @tanstack/start-client-core @tanstack/router-core --depth 1
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - run: pnpm test

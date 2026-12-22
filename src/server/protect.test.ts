@@ -18,8 +18,8 @@ vi.mock('./fns/get-session', () => ({ getSession: vi.fn() }));
 vi.mock('./fns/check-step-up', async () => {
   const { meetsStepUpRequirement } = await import('../step-up/context');
   return {
-    checkStepUpRequirement: vi.fn(({ data }) =>
-      meetsStepUpRequirement({ ...data, issuerUrl: process.env.KINDE_ISSUER_URL as string }),
+    checkStepUpRequirement: vi.fn((input: Parameters<typeof meetsStepUpRequirement>[0]) =>
+      meetsStepUpRequirement({ ...input, issuerUrl: process.env.KINDE_ISSUER_URL as string }),
     ),
   };
 });
@@ -135,7 +135,9 @@ describe('protect with step-up parameters', () => {
     await expect(protect({ acr: 'mfa' })).resolves.toBeUndefined();
     const { items } = (await vi.mocked(getSession).mock.results[0]!.value) as { items: Record<string, string> };
     expect(checkStepUpRequirement).toHaveBeenCalledWith({
-      data: { idToken: items.idToken, accessToken: items.accessToken, requirement: { acr: 'mfa', maxAge: undefined } },
+      idToken: items.idToken,
+      accessToken: items.accessToken,
+      requirement: { acr: 'mfa', maxAge: undefined },
     });
   });
 

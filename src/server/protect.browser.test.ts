@@ -18,8 +18,8 @@ vi.mock('./fns/get-session', () => ({ getSession: vi.fn() }));
 vi.mock('./fns/check-step-up', async () => {
   const { meetsStepUpRequirement } = await import('../step-up/context');
   return {
-    checkStepUpRequirement: vi.fn(({ data }) =>
-      meetsStepUpRequirement({ ...data, issuerUrl: process.env.KINDE_ISSUER_URL as string }),
+    checkStepUpRequirement: vi.fn((input: Parameters<typeof meetsStepUpRequirement>[0]) =>
+      meetsStepUpRequirement({ ...input, issuerUrl: process.env.KINDE_ISSUER_URL as string }),
     ),
   };
 });
@@ -62,13 +62,16 @@ it('leaves a client-side navigation with a full page load to the step-up route',
   await router.load();
 
   const navigate = vi.spyOn(router, 'navigate');
+  const documentNavigation = () =>
+    navigate.mock.calls.map(([options]) => options).find((options) => options.reloadDocument);
 
   // Without React, nothing subscribes the router to history, so load as the Transitioner would.
-  // The router then calls window.location.replace, which jsdom reports as not implemented.
-  await router.navigate({ href: '/billing?tab=1' });
-  await router.load();
+  // The router then calls window.location.replace, which jsdom reports as not implemented. Some
+  // router versions never settle the load once the document is leaving, so don't wait for it.
+  void router.navigate({ href: '/billing?tab=1' }).then(() => router.load());
+  await vi.waitFor(() => expect(documentNavigation()).toBeDefined());
 
-  const redirect = navigate.mock.calls.map(([options]) => options).find((options) => options.reloadDocument);
+  const redirect = documentNavigation();
   expect(redirect).toMatchObject({ reloadDocument: true, replace: true });
   const url = new URL(String(redirect?.href));
   expect(url.origin + url.pathname).toBe('https://myapp.com/api/auth/step-up');
