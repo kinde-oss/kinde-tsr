@@ -88,6 +88,7 @@ With the default configuration, this single route handles:
 - `/api/auth/callback`
 - `/api/auth/register`
 - `/api/auth/create-org`
+- `/api/auth/step-up`
 - `/api/auth/health`
 
 For organization-scoped login via the server route, append `?org_code=org_…` to `/api/auth/login`. That value is forwarded into the Kinde authorize request (same meaning as `login({ orgCode })` from `useKindeAuth` on the client).
@@ -175,6 +176,117 @@ export const Route = createFileRoute('/_auth')({
 
 `redirectTo` defaults to `/`.
 
+### 6. Step-up authentication
+
+Step-up asks a user who is already signed in for a stronger or more recent sign-in before a sensitive action, without signing them out ([RFC 9470](https://www.rfc-editor.org/rfc/rfc9470)). Their session is kept whether or not the step-up succeeds.
+
+- `acr: 'mfa'` asks for multi-factor authentication. `acr: 'phr'` asks for a passkey (phishing-resistant), which also satisfies `mfa`.
+- `maxAge` is the most seconds allowed since the user last authenticated. `0` asks them to sign in again.
+
+Step-up needs support on your Kinde environment. Without it, an `acr` request comes back with `step_up_error=not_supported`, and a `maxAge`-only request makes the user sign in again but can't be verified, so it comes back with `step_up_error=unmet`.
+
+#### Require it for a route
+
+```tsx
+import { createFileRoute } from '@tanstack/react-router'
+import { protect } from '@kinde/tsr/server'
+
+export const Route = createFileRoute('/settings/payouts')({
+  beforeLoad: async () => {
+    await protect({ acr: 'mfa', maxAge: 300, stepUpFallback: '/settings' })
+  },
+})
+```
+
+`protect()` checks that the user is signed in, then `has`, then the step-up requirement. The requirement is always checked on the server, even when `beforeLoad` runs in the browser. When it isn't met, `protect()` loads the step-up route as a full page, and Kinde sends the user back to the page afterwards. Pass `returnTo` to send them somewhere else.
+
+If a step-up for the same page and requirement started in the past 10 minutes and didn't succeed, `protect()` doesn't ask again. This includes one started with `StepUpLink` and one the user abandoned at Kinde. It sends the user to `stepUpFallback` (default `/`) with `step_up_error=unmet`. If `stepUpFallback` is the same page, the step-up route answers `403` instead, so make the fallback a page that doesn't need the same step-up.
+
+`protect({ maxAge: 0 })` asks again on every visit, unless the user signed in within the last 30 seconds.
+
+#### Let the user start it
+
+```tsx
+import { StepUpLink } from '@kinde/tsr'
+
+export function RevealApiKey() {
+  return (
+    <StepUpLink acr="mfa" maxAge={300}>
+      Verify it's you to reveal the key
+    </StepUpLink>
+  )
+}
+```
+
+`StepUpLink` is a plain `<a>`, so router preloading can't start a step-up. `returnTo` defaults to the current page, without its hash. A user can always retry with a `StepUpLink`, even after an earlier attempt failed.
+
+`stepUp()` and `handleStepUpChallenge()` from `useKindeAuth()` also go through the step-up route. They use only `acr`, `maxAge`, `returnTo` and `orgCode`.
+
+#### `protect()` guards navigation only
+
+`protect()` runs when a route loads. It does not protect server functions, API routes or other server routes, which anyone can call directly. Each of those must check the requirement itself:
+
+```ts
+import { createServerFn } from '@tanstack/react-start'
+import { hasAuthenticationContext } from '@kinde/tsr/server'
+
+const requirement = { acr: 'mfa', maxAge: 300 } as const
+
+export const createPayout = createServerFn({ method: 'POST' }).handler(async () => {
+  if (!(await hasAuthenticationContext(requirement, import.meta.env.VITE_KINDE_ISSUER_URL))) {
+    throw new Error('Step-up required')
+  }
+  // ...
+})
+```
+
+`hasAuthenticationContext(requirement, issuerUrl)` reads the session's verified tokens, so a forged or expired token fails the check. It does not refresh tokens and allows no clock skew. It reads `acr` and `auth_time` from the ID token, so for stricter checks also confirm that the ID and access tokens have the same `sub`.
+
+An API route can answer with the standard step-up challenge, which `handleStepUpChallenge` understands:
+
+```ts
+import { buildStepUpChallenge, hasAuthenticationContext } from '@kinde/tsr/server'
+
+if (!(await hasAuthenticationContext(requirement, import.meta.env.VITE_KINDE_ISSUER_URL))) {
+  const challenge = buildStepUpChallenge(requirement)
+  return Response.json(challenge.body, { status: challenge.status, headers: challenge.headers })
+}
+```
+
+```tsx
+const { handleStepUpChallenge } = useKindeAuth()
+
+const response = await fetch('/api/payouts', { method: 'POST' })
+if (await handleStepUpChallenge(response)) return // the browser is going to the step-up route
+```
+
+`handleStepUpChallenge` resolves `false`, and does nothing, when the current URL already has a `step_up_error`, so a failed step-up doesn't loop.
+
+`getAuthenticationContext()`, `hasAuthenticationContext()` and `isStepUpSupported()` from `useKindeAuth()` read the tokens in the browser. Use them to decide what to show, never to authorize.
+
+#### The step-up route
+
+`GET /api/auth/step-up` starts a step-up. It never signs the user out.
+
+| Query parameter | Description |
+| --- | --- |
+| `acr` | `mfa` or `phr`. |
+| `max_age` | Non-negative whole number of seconds. |
+| `return_to` | Path to return to. Anything not on `VITE_KINDE_SITE_URL`'s origin becomes `/`. |
+| `org_code` | Organization to step up in. Defaults to the organization in the current access token. |
+| `auto`, `fallback` | Set by `protect()` for its loop guard. |
+
+`acr` or `max_age` is required. An invalid value returns `400`.
+
+When a step-up doesn't succeed, the user goes back to `return_to` (or to `fallback`, for `protect()`) with `step_up_error`:
+
+| `step_up_error` | Meaning |
+| --- | --- |
+| `unmet` | The new sign-in didn't meet the requirement, or the step-up couldn't be completed. The previous session is kept. |
+| `not_supported` | Your Kinde environment doesn't support step-up. |
+| `unmet_authentication_requirements` | Kinde couldn't collect the requested factor, for example because the user has none enrolled. Don't retry straight away. |
+| `login_required` | Kinde needs the user to sign in again. |
+
 ## Environment reference
 
 The SDK reads required client-facing values from `VITE_*` variables and reads server-only values from regular environment variables.
@@ -195,6 +307,7 @@ The SDK reads required client-facing values from `VITE_*` variables and reads se
 | `KINDE_AUTH_CALLBACK_ROUTE` | No | `callback` | Callback route segment. |
 | `KINDE_AUTH_HEALTH_ROUTE` | No | `health` | Health-check route segment. |
 | `KINDE_AUTH_CREATE_ORG_ROUTE` | No | `create-org` | Create-organization route segment. |
+| `KINDE_AUTH_STEP_UP_ROUTE` | No | `step-up` | Step-up route segment. |
 | `KINDE_COOKIE_DOMAIN` | No | unset | Optional cookie domain for the server-side session cookies. |
 
 ## Client API
@@ -208,6 +321,7 @@ The SDK reads required client-facing values from `VITE_*` variables and reads se
 | `LoginLink` | TanStack Router `Link` pointed at the configured login route. |
 | `LogoutLink` | TanStack Router `Link` pointed at the configured logout route. |
 | `RegisterLink` | TanStack Router `Link` pointed at the configured register route. |
+| `StepUpLink` | Plain `<a>` pointed at the configured step-up route. Takes `acr`, `maxAge` and `returnTo`. |
 | `PortalLink` | Re-exported from `@kinde-oss/kinde-auth-react/components`. |
 
 ## Server API
@@ -217,7 +331,7 @@ The SDK reads required client-facing values from `VITE_*` variables and reads se
 | Export | Description |
 | --- | --- |
 | `kindeAuthHandler(request)` | Dispatches the catch-all auth request to the correct Kinde route handler. |
-| `protect(options?)` | Guards TanStack routes from `beforeLoad`. |
+| `protect(options?)` | Guards TanStack routes from `beforeLoad`. Options: `has`, `redirectTo`, `acr`, `maxAge`, `returnTo`, `stepUpFallback`. |
 | `@kinde/js-utils` re-exports | Token, user, org, permission, entitlement, and helper utilities from the core Kinde JS utilities package. |
 
 Server helpers such as `getUserProfile()` and `getRoles()` only see access and ID tokens that are signed by your Kinde issuer, issued for this app and not expired. Any other token reads as signed out, including one that can't be checked because Kinde's keys are unreachable. Expired tokens are refreshed by `protect()` and by `KindeTanstackProvider`, so call `protect()` in `beforeLoad` before relying on these helpers in a route.

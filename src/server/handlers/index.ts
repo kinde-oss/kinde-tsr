@@ -8,6 +8,7 @@ import { healthHandler } from './health';
 import { loginHandler } from './login';
 import { logoutHandler } from './logout';
 import { registerHandler } from './register';
+import { stepUpHandler } from './step-up';
 
 const RouteMap: KindeRouteHandlerMap = {
   login: loginHandler,
@@ -15,6 +16,7 @@ const RouteMap: KindeRouteHandlerMap = {
   callback: callbackHandler,
   register: registerHandler,
   'create-org': createOrgHandler,
+  'step-up': stepUpHandler,
   health: healthHandler,
 };
 

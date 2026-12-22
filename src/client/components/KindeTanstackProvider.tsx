@@ -2,10 +2,11 @@ import { KindeContext, KindeProvider } from "@kinde-oss/kinde-auth-react";
 import type { KindeContextProps } from "@kinde-oss/kinde-auth-react";
 import { storageSettings } from "@kinde-oss/kinde-auth-react/utils";
 import { ClientOnly } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { KindeConfig } from "../../config";
 import { useSessionSync } from "../hooks/internal/use-session-sync";
 import { getClientSession } from "../store";
+import { StepUpContext } from "./internal/StepUpContext";
 
 export type KindeTanstackProviderProps = {
   children: ReactNode;
@@ -49,6 +50,11 @@ const loadingContext = {
   refreshToken: notReady("refreshToken"),
   generatePortalUrl: notReady("generatePortalUrl"),
   switchOrg: notReady("switchOrg"),
+  stepUp: notReady("stepUp"),
+  getAuthenticationContext: notReady("getAuthenticationContext"),
+  hasAuthenticationContext: notReady("hasAuthenticationContext"),
+  isStepUpSupported: notReady("isStepUpSupported"),
+  handleStepUpChallenge: notReady("handleStepUpChallenge"),
 } as unknown as KindeContextProps;
 
 // KindeContext is always non-null inside this provider (loading or not).
@@ -105,7 +111,8 @@ const KindeProviderClient = ({
       logoutUri={KindeConfig.logoutUrl}
       forceChildrenRender
     >
-      {children}
+      <StepUpContext>{children}</StepUpContext>
     </KindeProvider>
   );
 };
+

@@ -55,13 +55,37 @@ export const verifyToken = async (token: string, type: SessionToken): Promise<To
   }
 };
 
+// Options every session cookie is set with. Deleting a cookie needs the same path and domain.
+export const getSessionCookieOptions = () => ({
+  domain: KindeConfig.cookieDomain,
+  sameSite: 'lax' as const,
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  path: '/',
+});
+
+/** Number of cookies a value is split into when stored. */
+export const countSessionCookieChunks = (value: string | null | undefined): number =>
+  value ? splitString(value, storageSettings.maxLength).length : 0;
+
+/**
+ * Deletes the chunk cookies `from` to `to` (exclusive) of an item, whether or not the request
+ * sent them. `removeSessionItem` only sees the request's cookies, so it can't remove chunks
+ * written earlier in the same response.
+ */
+export const deleteSessionCookieChunks = (itemKey: string, from: number, to: number): void => {
+  for (let index = from; index < to; index++) {
+    deleteCookie(`${storageSettings.keyPrefix}${itemKey}${index}`, getSessionCookieOptions());
+  }
+};
+
 export class TanstackStore<V extends string = StorageKeys> extends SessionBase<V> implements SessionManager<V> {
   asyncStore = true;
   async destroySession(): Promise<void> {
     const cookies = getCookies();
     for (const key in cookies) {
       if (key.startsWith(`${storageSettings.keyPrefix}`)) {
-        deleteCookie(key);
+        deleteCookie(key, getSessionCookieOptions());
       }
     }
   }
@@ -72,11 +96,7 @@ export class TanstackStore<V extends string = StorageKeys> extends SessionBase<V
       splitString(itemValue, storageSettings.maxLength).forEach((splitValue, index) => {
         setCookie(`${storageSettings.keyPrefix}${itemKey}${index}`, splitValue, {
           maxAge: TWENTY_NINE_DAYS,
-          domain: KindeConfig.cookieDomain,
-          sameSite: 'lax',
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          path: '/',
+          ...getSessionCookieOptions(),
         });
       });
     }
@@ -121,7 +141,7 @@ export class TanstackStore<V extends string = StorageKeys> extends SessionBase<V
     const cookies = getCookies();
     for (const key in cookies) {
       if (key.startsWith(`${storageSettings.keyPrefix}${itemKey}`)) {
-        deleteCookie(key);
+        deleteCookie(key, getSessionCookieOptions());
       }
     }
   }

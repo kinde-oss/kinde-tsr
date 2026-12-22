@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+// beforeLoad also runs in the browser on client-side navigation. This runs a real router there to
+// check that protect() leaves it with a full page load to the step-up route.
+import { createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import { getSession } from './fns/get-session';
+import { protect } from './protect';
+
+vi.hoisted(() => {
+  Object.assign(process.env, {
+    KINDE_CLIENT_ID: 'test_client_id',
+    KINDE_ISSUER_URL: 'https://browser.kinde.com',
+    KINDE_SITE_URL: 'https://myapp.com',
+  });
+});
+
+vi.mock('./fns/get-session', () => ({ getSession: vi.fn() }));
+// createServerFn needs TanStack Start's compiler. Run the check it wraps directly.
+vi.mock('./fns/check-step-up', async () => {
+  const { meetsStepUpRequirement } = await import('../step-up/context');
+  return {
+    checkStepUpRequirement: vi.fn(({ data }) =>
+      meetsStepUpRequirement({ ...data, issuerUrl: process.env.KINDE_ISSUER_URL as string }),
+    ),
+  };
+});
+// What TanStack Start compiles getRouterInstance to in the browser.
+vi.mock('@tanstack/react-start', () => ({
+  getRouterInstance: () => (window as unknown as { __TSR_ROUTER__: unknown }).__TSR_ROUTER__,
+}));
+
+const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const token = (claims: Record<string, unknown>) =>
+  `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ sub: 'kp_user', ...claims })}.signature`;
+
+const setUpRouter = () => {
+  const rootRoute = createRootRoute();
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: '/' }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/billing',
+        beforeLoad: () => protect({ acr: 'mfa', stepUpFallback: '/' }),
+      }),
+    ]),
+  });
+  (window as unknown as { __TSR_ROUTER__: unknown }).__TSR_ROUTER__ = router;
+  return router;
+};
+
+it('runs in the browser', () => {
+  expect(typeof window).toBe('object');
+});
+
+it('leaves a client-side navigation with a full page load to the step-up route', async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    message: 'SESSION_VALID',
+    items: { accessToken: token({}), idToken: token({}) },
+  });
+  const router = setUpRouter();
+  await router.load();
+
+  const navigate = vi.spyOn(router, 'navigate');
+
+  // Without React, nothing subscribes the router to history, so load as the Transitioner would.
+  // The router then calls window.location.replace, which jsdom reports as not implemented.
+  await router.navigate({ href: '/billing?tab=1' });
+  await router.load();
+
+  const redirect = navigate.mock.calls.map(([options]) => options).find((options) => options.reloadDocument);
+  expect(redirect).toMatchObject({ reloadDocument: true, replace: true });
+  const url = new URL(String(redirect?.href));
+  expect(url.origin + url.pathname).toBe('https://myapp.com/api/auth/step-up');
+  // The page being loaded, not the page the user came from.
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    acr: 'mfa',
+    return_to: '/billing?tab=1',
+    auto: '1',
+    fallback: '/',
+  });
+});
+
+it('ignores the step-up while preloading', async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    message: 'SESSION_VALID',
+    items: { accessToken: token({}), idToken: token({}) },
+  });
+  const router = setUpRouter();
+  await router.load();
+  const navigate = vi.spyOn(router, 'navigate');
+
+  await router.preloadRoute({ to: '/billing' } as never);
+
+  expect(navigate).not.toHaveBeenCalled();
+});
