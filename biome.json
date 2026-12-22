@@ -8,10 +8,10 @@
     }
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!playground"]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!playground", "!**/routeTree.gen.ts"]
   },
   "linter": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!playground"],
+    "includes": ["**", "!**/dist", "!**/node_modules", "!playground", "!**/routeTree.gen.ts"],
     "enabled": true,
     "rules": {
       "recommended": true,

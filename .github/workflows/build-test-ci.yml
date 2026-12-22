@@ -28,3 +28,53 @@ jobs:
       - run: pnpm exec tsc --noEmit
       - run: pnpm build
       - run: pnpm test
+
+  # The lockfile pins the oldest TanStack the peer range allows. Also check the newest, so an API
+  # that TanStack removes within the range fails here rather than in apps.
+  latest-tanstack:
+    name: Newest TanStack in the peer range
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - name: Setting up Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Update TanStack to the newest versions the ranges in package.json allow
+        run: pnpm update @tanstack/react-start @tanstack/react-router
+      - run: pnpm ls @tanstack/react-start @tanstack/react-router @tanstack/start-client-core @tanstack/router-core --depth 1
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - run: pnpm test
+
+  # Builds a real app through the TanStack Start compiler on the oldest TanStack the peer range
+  # allows, with Vite 7. Unit tests don't run the compiler, so this is what catches server code
+  # reaching the browser bundle.
+  test-app-build:
+    name: Build a Start app (TanStack 1.167, Vite 7)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - name: Setting up Node.js 22.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm pack --out test-apps/start-vite7/kinde-tsr.tgz
+      # The app has no lockfile, because the SDK tarball changes with every build.
+      - run: pnpm install --no-frozen-lockfile
+        working-directory: test-apps/start-vite7
+      - run: pnpm build
+        working-directory: test-apps/start-vite7
+        env:
+          VITE_KINDE_CLIENT_ID: test_app
+          VITE_KINDE_ISSUER_URL: https://test-app.kinde.com
+          VITE_KINDE_SITE_URL: http://localhost:3000
+      - run: pnpm check-client-bundle
+        working-directory: test-apps/start-vite7

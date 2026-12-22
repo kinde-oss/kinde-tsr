@@ -28,6 +28,7 @@ export const healthHandler: KindeRouteHandler = async () => {
         register: KindeConfig.registerUrl,
         health: KindeConfig.healthUrl,
         createOrg: KindeConfig.createOrgUrl,
+        stepUp: KindeConfig.stepUpUrl,
       },
     }),
     {

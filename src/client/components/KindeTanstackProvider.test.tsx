@@ -60,6 +60,18 @@ describe("FallbackKindeContextProvider", () => {
       const { result } = renderHook(useKindeContext, { wrapper: FallbackKindeContextProvider });
       await expect(result.current?.getClaim("sub")).rejects.toThrow('"getClaim"');
     });
+
+    it.each([
+      "stepUp",
+      "getAuthenticationContext",
+      "hasAuthenticationContext",
+      "isStepUpSupported",
+      "handleStepUpChallenge",
+    ] as const)("stubs the step-up method %s", async (name) => {
+      const { result } = renderHook(useKindeContext, { wrapper: FallbackKindeContextProvider });
+      const method = result.current?.[name] as unknown as () => Promise<unknown>;
+      await expect(method()).rejects.toThrow(`"${name}" was called before auth is ready`);
+    });
   });
 
   describe("thenable guard", () => {

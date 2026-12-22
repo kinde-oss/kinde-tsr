@@ -13,6 +13,7 @@ type KindeConfig = {
   registerUrl: string;
   healthUrl: string;
   createOrgUrl: string;
+  stepUpUrl: string;
   authApiPath: string;
   cookieDomain: string | undefined;
 };
@@ -36,6 +37,7 @@ const buildKindeConfig = (): KindeConfig => {
     registerUrl: buildKindeAuthUrl(env.KINDE_AUTH_REGISTER_ROUTE ?? 'register'),
     healthUrl: buildKindeAuthUrl(env.KINDE_AUTH_HEALTH_ROUTE ?? 'health'),
     createOrgUrl: buildKindeAuthUrl(env.KINDE_AUTH_CREATE_ORG_ROUTE ?? 'create-org'),
+    stepUpUrl: buildKindeAuthUrl(env.KINDE_AUTH_STEP_UP_ROUTE ?? 'step-up'),
     authApiPath,
     cookieDomain: env.KINDE_COOKIE_DOMAIN ?? undefined,
   };
