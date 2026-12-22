@@ -1,6 +1,7 @@
 {
   "name": "@kinde/tsr",
   "version": "0.2.0",
+  "packageManager": "pnpm@12.11.2",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -20,7 +21,7 @@
   },
   "scripts": {
     "build": "rm -rf ./dist && tsup",
-    "prepublishOnly": "npm run build && npm test",
+    "prepublishOnly": "pnpm build && pnpm test",
     "format": "biome check --write --unsafe",
     "lint": "biome lint",
     "test": "vitest run",
